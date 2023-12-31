@@ -17,13 +17,18 @@
 #include "common.h"
 #include "util.h"
 
-#define PERMS_DEFAULT (mode_t)0666
+#define PERMS_DEFAULT ((mode_t) 0666)
 
 /*
  * Creates a new mfile structure
  */
-inline MFILE *mfile_new(){
+inline MFILE *mfile_new(void){
 	MFILE *mem = calloc(1, sizeof(MFILE));
+
+	if (mem == NULL) {
+		err_exit("Error in %s: failed to allocate MFILE\n", __func__);
+	}
+
 	return mem;
 }
 
@@ -31,13 +36,23 @@ inline MFILE *mfile_new(){
  * Updates size and path to a file
  */
 int _mfile_update_info(MFILE *file, const char *path){
-	if(path){
-		if(file->path)
+	if(path != NULL){
+		char *new_path = strdup(path);
+		if(new_path == NULL){
+			/* Propagate strdup() failure */
+			return -1;
+		}
+		if(file->path != NULL)
 			free(file->path);
-		file->path = strdup(path);
+		file->path = new_path;
 	}
-	if(stat(file->path, &(file->statBuf)) < 0)
-		return -1;
+	if(LIKELY(file->path != NULL)){
+		/* Use fstat() to retreieve metadata for the actual open file */
+		if(fstat(file->fd, &(file->statBuf)) < 0)
+			return -1;
+	} else {
+		fprintf(stderr, "Warning: %s has no effect because file->path is NULL\n", __func__);
+	}
 	return 0;
 }
 
@@ -157,9 +172,10 @@ int cputc(int c, cursor_t *stream){
  * Closes an opened file and frees the structure
  */
 int mclose(MFILE *mfile){
-	if(!mfile || mfile->fd < 0 || !mfile->pMem || mfile->statBuf.st_size <= 0)
+	if(!mfile || mfile->fd < 0)
 		return -1;
-	if(munmap(mfile->pMem, mfile->statBuf.st_size) < 0)
+	/* TODO: clean up remaining resources on error */
+	if(mfile->pMem && munmap(mfile->pMem, mfile->statBuf.st_size) < 0)
 		return -2;
 	free(mfile->path);
 	if(mfile->fh != NULL){
