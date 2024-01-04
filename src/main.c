@@ -18,6 +18,7 @@
 #endif
 
 #include "config.h"
+#include "main.h"
 #include "mfile.h"
 #include "epk.h"
 #include "epk1.h"		/* EPK v1 */
@@ -48,7 +49,7 @@ static int print_usage(void);
 
 config_opts_t config_opts;
 
-int handle_file(char *file, config_opts_t *config_opts) {
+int handle_file(const char *file, config_opts_t *config_opts) {
 	char *dest_dir = config_opts->dest_dir;
 	char *file_name = my_basename(file);
 
