@@ -83,3 +83,124 @@ int aes_decrypt_ecb(const uint8_t *key, int key_bits,
 }
 
 int aes_decrypt_cbc(const uint8_t *key, int key_bits, const uint8_t *iv,
+                    const uint8_t *in, uint8_t *out, size_t len){
+	return aes_decrypt_blocks(KEY_CBC, key, key_bits, iv, in, out, len);
+}
+
+KeyPair *find_AES_key(uint8_t *in_data, size_t in_data_size, CompareFunc fCompare, int key_type, void **dataOut, int verbose){
+	int found = 0;
+
+	if(keyFileName == NULL){
+		err_exit("No key file selected!\n");
+	}
+
+	FILE *fp = fopen(keyFileName, "r");
+	if (fp == NULL) {
+		fprintf(stderr, "Error: Cannot open key file.\n");
+		return NULL;
+	}
+
+	uint8_t key_buf[MAX_KEY_SIZE];
+	uint8_t iv_buf[MAX_KEY_SIZE];
+	memset(&key_buf, 0x00, sizeof(key_buf));
+	memset(&iv_buf, 0x00, sizeof(iv_buf));
+
+	ssize_t read;
+	size_t len = 0;
+	char *line = NULL;
+
+	while ((read = getline(&line, &len, fp)) != -1) {
+		if ((line[0] == '#') || (line[0] == '\0') ||
+		    (line[0] == '\n') || (line[0] == '\r')) {
+			/* skip commented or empty line */
+			continue;
+		}
+
+		char *pos = line;
+		uint8_t *buf = (uint8_t *)&key_buf;
+
+		size_t count;
+		if(verbose){
+			printf("[+] Trying AES Key ");
+		}
+
+		read_key:
+		for (count = 0; count < MAX_KEY_SIZE; count++) {
+			if(!isprint(*pos) || *pos == ','){
+				break;
+			}
+			if(!sscanf(pos, "%2hhx", &buf[count])){
+				break;
+			}
+			if(verbose){
+				printf("%02X", buf[count]);
+			}
+			pos += 2;
+		}
+		if(key_type == KEY_CBC && *pos == ','){ //repeat for IV
+			buf = (uint8_t *)&iv_buf;
+			pos++;
+			if(verbose)
+				printf(", IV: ");
+			goto read_key;
+		}
+
+		int key_bits = count * 8;
+		if(verbose){
+			printf(" (aes %d) %s\n", key_bits, pos);
+		}
+
+		if(key_bits != 128 && key_bits != 192 && key_bits != 256){
+			/* AES_set_decrypt_key() would have failed here too (unchecked) */
+			continue;
+		}
+
+		uint8_t *tmp_data = calloc(1, in_data_size);
+
+		switch(key_type){
+			case KEY_CBC:
+				if(aes_decrypt_cbc(key_buf, key_bits, iv_buf, in_data, tmp_data, in_data_size) != 0){
+					free(tmp_data);
+					continue;
+				}
+				break;
+			case KEY_ECB:
+				if(aes_decrypt_ecb(key_buf, key_bits, in_data, tmp_data, in_data_size) != 0){
+					free(tmp_data);
+					continue;
+				}
+				break;
+			default:
+				err_exit("Unsupported key type %d\n", key_type);
+				break;
+		}
+
+		found = fCompare(tmp_data, in_data_size) > 0;
+
+		if(found && dataOut != NULL){
+			*dataOut = tmp_data;
+		} else {
+			free(tmp_data);
+		}
+
+		if(found){
+			KeyPair *key = calloc(1, sizeof(KeyPair));
+			memcpy(key->keybuf, key_buf, sizeof(key->keybuf));
+			key->key_bits = key_bits;
+			if(key_type == KEY_CBC){
+				memcpy(&(key->ivec), &iv_buf, sizeof(iv_buf));
+			}
+			free(line);
+			fclose(fp);
+			return key;
+		}
+	}
+
+	if(line != NULL){
+		free(line);
+	}
+
+	fclose(fp);
+
+	return NULL;
+}
