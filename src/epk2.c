@@ -23,6 +23,9 @@
  * Checks if the given data is a PAK2 header
  */
 int compare_pak2_header(uint8_t *header, size_t headerSize){
+	if(headerSize < sizeof(PAK_V2_HEADER_T)){
+		return 0;
+	}
 	PAK_V2_HEADER_T *hdr = (PAK_V2_HEADER_T *)header;
 	return memcmp(hdr->pakMagic, PAK_MAGIC, sizeof(hdr->pakMagic)) == 0;
 }
@@ -31,10 +34,12 @@ int compare_pak2_header(uint8_t *header, size_t headerSize){
  * Checks if the given data is an EPK2 header
  */
 int compare_epk2_header(uint8_t *header, size_t headerSize){
+	if(headerSize < sizeof(EPK_V2_HEADER_T)){
+		return 0;
+	}
 	EPK_V2_HEADER_T *hdr = (EPK_V2_HEADER_T *)header;
 	return memcmp(hdr->epkMagic, EPK2_MAGIC, sizeof(hdr->epkMagic)) == 0;
 }
-
 MFILE *isFileEPK2(const char *epk_file) {
 	setKeyFile_LG();
 	MFILE *file = mopen(epk_file, O_RDONLY);
@@ -44,7 +49,7 @@ MFILE *isFileEPK2(const char *epk_file) {
 
 	struct epk2_structure *epk2 = mdata(file, struct epk2_structure);
 
-	if(msize(file) < sizeof(*epk2)){
+	if(msize(file) < 0 || (uintmax_t)msize(file) < sizeof(*epk2)){
 		goto checkFail;
 	}
 
