@@ -461,29 +461,24 @@ void extract_mtk_pkg(const char *pkgFile, config_opts_t *config_opts){
 				} else if(was_decrypted) {
 					/* Try to decrypt by using vendorMagic repeated 4 times, ivec 0 */
 					do {
-						AES_KEY aesKey;
 						uint8_t keybuf[16];
 						uint i;
 						for(i=0; i<4; i++){
 							memcpy(&keybuf[4 * i], hdr->vendor_magic, sizeof(uint32_t));
 						}
 
-						AES_set_decrypt_key((uint8_t *)&keybuf, 128, &aesKey);
-
 						dataKey = calloc(1, sizeof(KeyPair)); //also fills ivec with zeros
-						memcpy(&(dataKey->key), &aesKey, sizeof(aesKey));
+						memcpy(dataKey->keybuf, keybuf, sizeof(keybuf));
+						dataKey->key_bits = 128;
 
-						uint8_t iv_tmp[16];
-						memcpy(&iv_tmp, &(dataKey->ivec), sizeof(iv_tmp));
-						AES_cbc_encrypt(
-							pkgData, pkgData,
-							dataSize, &(dataKey->key),
-							(void *)&iv_tmp, AES_DECRYPT
-						);
+						if(aes_decrypt_cbc(dataKey->keybuf, dataKey->key_bits, dataKey->ivec,
+								pkgData, pkgData, dataSize) != 0){
+							success = 0;
+							break;
+						}
 
 						success = compare_content_header(pkgData, sizeof(struct mtkpkg_data));
-					} while(0);
-				}
+					} while(0);				}
 				if(!success){
 					if((pak->header.flags & PAK_FLAG_ENCRYPTED) == PAK_FLAG_ENCRYPTED){
 						printf("[-] Couldn't decrypt data!\n");
@@ -493,13 +488,10 @@ void extract_mtk_pkg(const char *pkgFile, config_opts_t *config_opts){
 				}
 			} else {
 	#pragma endregion
-				uint8_t iv_tmp[16];
-				memcpy(&iv_tmp, &(dataKey->ivec), sizeof(iv_tmp));
-				AES_cbc_encrypt(
-					pkgData, pkgData,
-					dataSize, &(dataKey->key),
-					(void *)&iv_tmp, AES_DECRYPT
-				);
+				if(aes_decrypt_cbc(dataKey->keybuf, dataKey->key_bits, dataKey->ivec,
+						pkgData, pkgData, dataSize) != 0){
+					fprintf(stderr, "[!] WARNING: AES decryption failed\n");
+				}
 				int success = compare_content_header(pkgData, sizeof(struct mtkpkg_data));
 				if(!success){
 					fprintf(stderr, "[!] WARNING: MTK Crypted header not found, continuing anyways...\n");
