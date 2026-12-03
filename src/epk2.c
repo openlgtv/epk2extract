@@ -227,8 +227,12 @@ void extractEPK2(MFILE *epk, config_opts_t *config_opts) {
 			if(curSeg == 0){ //first pak, print segment count and open output file
 				printf("\nPAK '%.4s' contains %d segment(s):\n", pak->pakHeader.imageType, pak->pakHeader.segmentCount);
 				pakPartitionShortName = pak->pakHeader.imageType;
-				if (asprintf(&filename, ...) < 0) { ... }
-
+			if (asprintf(&filename, "%s/%.4s.pak",
+        	config_opts->dest_dir,
+        	pak->pakHeader.imageType) < 0) {
+    			perror("asprintf");
+    			return;
+			}
 				outFile = mfopen(filename, "w+");
 				if(!outFile){
 					PERROR_SE("Cannot open %s for writing", filename);
@@ -260,7 +264,9 @@ void extractEPK2(MFILE *epk, config_opts_t *config_opts) {
 				(pak->pakHeader.swVersion >> 8 ) & 0xff,
 				(pak->pakHeader.swVersion      ) & 0xff);
 			printf(" platform='%s', offset='0x%lx', size='%zu bytes', ",
-        	...,
+        	pak->pakHeader.modelName,
+        		(unsigned long)moff(epk, pak),
+        pakContentSize);
         	(unsigned long)offset,
         		pakContentSize);
 			switch ((BUILD_TYPE_T) pak->pakHeader.devMode) {
