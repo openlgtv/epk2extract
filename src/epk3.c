@@ -59,8 +59,8 @@ MFILE *isFileEPK3(const char *epk_file) {
 		return NULL;
 
 	checkOk:
-		printf("[EPK3] Platform Version: %.*s\n", sizeof(head->platformVersion), head->platformVersion);
-		printf("[EPK3] SDK Version: %.*s\n", sizeof(head->sdkVersion), head->sdkVersion);
+		printf("[EPK3] Platform Version: %.*s\n", (int)sizeof(head->platformVersion), head->platformVersion);
+		printf("[EPK3] SDK Version: %.*s\n", (int)sizeof(head->sdkVersion), head->sdkVersion);
 		return file;
 }
 
@@ -175,30 +175,31 @@ void extractEPK3(MFILE *epk, FILE_TYPE_T epkType, config_opts_t *config_opts){
 
 	if(epkType == EPK_V3_NEW){
 		printf("EncryptType: %.*s\n",
-			sizeof(epkHeader->new.encryptType),
-			epkHeader->new.encryptType
-		);
+        (int)sizeof(epkHeader->new.encryptType),
+        epkHeader->new.encryptType);
 		printf("UpdateType:  %.*s\n",
-			sizeof(epkHeader->new.updateType),
-			epkHeader->new.updateType
-		);
+        (int)sizeof(epkHeader->new.updateType),
+        epkHeader->new.updateType);
 		printf("unknown: %02hhx %02hhx %02hhx\n", epkHeader->new.gap[0], epkHeader->new.gap[1], epkHeader->new.gap[2]);
 		printf("updatePlatformVersion: %f\n", epkHeader->new.updatePlatformVersion);
 		printf("compatibleMinimumVersion: %f\n", epkHeader->new.compatibleMinimumVersion);
 		printf("needToCheckCompatibleVersion: %d\n", epkHeader->new.needToCheckCompatibleVersion);
-	}
+    	}
 
 	if (config_opts->signatureOnly)
 		return;
 
 	char *fwVersion;
-	asprintf(&fwVersion, EPK_VERSION_FORMAT "-%s",
-		epkHeader->old.epkVersion[3],
-		epkHeader->old.epkVersion[2],
-		epkHeader->old.epkVersion[1],
-		epkHeader->old.epkVersion[0],
-		epkHeader->old.otaId
-	);
+	if (asprintf(&fwVersion, EPK_VERSION_FORMAT "-%s",
+        epkHeader->old.epkVersion[3],
+        epkHeader->old.epkVersion[2],
+        epkHeader->old.epkVersion[1],
+        epkHeader->old.epkVersion[0],
+        epkHeader->old.otaId
+    ) < 0) {
+    perror("asprintf");
+    return;
+	}
 
 	asprintf_inplace(&config_opts->dest_dir, "%s/%s", config_opts->dest_dir, fwVersion);
 
@@ -249,9 +250,8 @@ void extractEPK3(MFILE *epk, FILE_TYPE_T epkType, config_opts_t *config_opts){
 
 	for(uint i = 0; i<packageInfoCount;){
 		if(pak->packageInfoSize != sizeof(*pak)){
-			printf("Warning: Unexpected packageInfoSize '%d', expected '%d'\n",
-					pak->packageInfoSize, sizeof(*pak)
-			);
+			printf("Warning: Unexpected packageInfoSize '%d', expected '%zu'\n",
+        pak->packageInfoSize, sizeof(*pak));
 		}
 
 		printf("\nPAK '%s' contains %d segment(s), size %d bytes:\n",
@@ -261,8 +261,12 @@ void extractEPK3(MFILE *epk, FILE_TYPE_T epkType, config_opts_t *config_opts){
 		);
 
 		char *pakFileName;
-		asprintf(&pakFileName, "%s/%s.pak", config_opts->dest_dir, pak->packageName);
-
+		if (asprintf(&pakFileName, "%s/%s.pak",
+        config_opts->dest_dir,
+        pak->packageName) < 0) {
+    	perror("asprintf");
+    	return;
+		}
 		MFILE *pakFile = mfopen(pakFileName, "w+");
 		if(!pakFile){
 			err_exit("Cannot open '%s' for writing\n", pakFileName);
