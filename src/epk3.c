@@ -18,17 +18,23 @@
  * Check for epk3 files with an additional heading signature (whole file signature?)
  */
 int compare_epk3_new_header(uint8_t *header, size_t headerSize){
-	EPK_V3_HEADER_T *hdr = (EPK_V3_HEADER_T *)(header + SIGNATURE_SIZE);
-	return memcmp(hdr->epkMagic, EPK3_MAGIC, sizeof(hdr->epkMagic)) == 0;
+    if (headerSize < SIGNATURE_SIZE + sizeof(EPK_V3_HEADER_T))
+        return 0;
+
+    EPK_V3_HEADER_T *hdr = (EPK_V3_HEADER_T *)(header + SIGNATURE_SIZE);
+    return memcmp(hdr->epkMagic, EPK3_MAGIC, sizeof(hdr->epkMagic)) == 0;
 }
 
 /*
  * Checks if the given data is an EPK3 header
  */
 int compare_epk3_header(uint8_t *header, size_t headerSize){
-	EPK_V3_HEADER_T *hdr = (EPK_V3_HEADER_T *)header;
+    if (headerSize < sizeof(EPK_V3_HEADER_T))
+        return 0;
 
-	return memcmp(hdr->epkMagic, EPK3_MAGIC, sizeof(hdr->epkMagic)) == 0;
+    EPK_V3_HEADER_T *hdr = (EPK_V3_HEADER_T *)header;
+
+    return memcmp(hdr->epkMagic, EPK3_MAGIC, sizeof(hdr->epkMagic)) == 0;
 }
 
 MFILE *isFileEPK3(const char *epk_file) {
@@ -41,7 +47,7 @@ MFILE *isFileEPK3(const char *epk_file) {
 	struct epk3_structure *epk3 = mdata(file, struct epk3_structure);
 	struct epk3_head_structure *head = &(epk3->head);
 
-	if(msize(file) < sizeof(*epk3)){
+	if(msize(file) < 0 || (uintmax_t)msize(file) < sizeof(*epk3)){
 		goto checkFail;
 	}
 
