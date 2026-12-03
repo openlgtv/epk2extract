@@ -33,115 +33,53 @@ void setKeyFile_MTK(){
 	setKeyFile(path);
 }
 
-KeyPair *find_AES_key(uint8_t *in_data, size_t in_data_size, CompareFunc fCompare, int key_type, void **dataOut, int verbose){
-	AES_KEY aesKey;
-	int found = 0;
+/* EVP takes int lengths, so large buffers are processed in chunks */
+#define EVP_CHUNK_SIZE (1 << 30)
 
-	if(keyFileName == NULL){
-		err_exit("No key file selected!\n");
+static const EVP_CIPHER *get_aes_cipher(int key_bits, int key_type){
+	switch(key_bits){
+		case 128: return (key_type == KEY_CBC) ? EVP_aes_128_cbc() : EVP_aes_128_ecb();
+		case 192: return (key_type == KEY_CBC) ? EVP_aes_192_cbc() : EVP_aes_192_ecb();
+		case 256: return (key_type == KEY_CBC) ? EVP_aes_256_cbc() : EVP_aes_256_ecb();
 	}
-
-	FILE *fp = fopen(keyFileName, "r");
-	if (fp == NULL) {
-		fprintf(stderr, "Error: Cannot open key file.\n");
-		return NULL;
-	}
-
-	uint8_t key_buf[MAX_KEY_SIZE];
-	uint8_t iv_buf[MAX_KEY_SIZE];
-	memset(&key_buf, 0x00, sizeof(key_buf));
-	memset(&iv_buf, 0x00, sizeof(iv_buf));
-
-	ssize_t read;
-	size_t len = 0;
-	char *line = NULL;
-
-	while ((read = getline(&line, &len, fp)) != -1) {
-		if ((line[0] == '#') || (line[0] == '\0') ||
-		    (line[0] == '\n') || (line[0] == '\r')) {
-			/* skip commented or empty line */
-			continue;
-		}
-
-		char *pos = line;
-		uint8_t *buf = (uint8_t *)&key_buf;
-
-		size_t count;
-		if(verbose){
-			printf("[+] Trying AES Key ");
-		}
-
-		read_key:
-		for (count = 0; count < MAX_KEY_SIZE; count++) {
-			if(!isprint(*pos) || *pos == ','){
-				break;
-			}
-			if(!sscanf(pos, "%2hhx", &buf[count])){
-				break;
-			}
-			if(verbose){
-				printf("%02X", buf[count]);
-			}
-			pos += 2;
-		}
-		if(key_type == KEY_CBC && *pos == ','){ //repeat for IV
-			buf = (uint8_t *)&iv_buf;
-			pos++;
-			if(verbose)
-				printf(", IV: ");
-			goto read_key;
-		}
-
-		int key_bits = count * 8;
-		if(verbose){
-			printf(" (aes %d) %s\n", key_bits, pos);
-		}
-		AES_set_decrypt_key((uint8_t *)&key_buf, key_bits, &aesKey);
-
-		uint8_t *tmp_data = calloc(1, in_data_size);
-
-		switch(key_type){
-			case KEY_CBC:;
-				uint8_t iv_tmp[16];
-				memcpy(&iv_tmp, &iv_buf, sizeof(iv_tmp));
-				AES_cbc_encrypt(in_data, tmp_data, in_data_size, &aesKey, (uint8_t *)&iv_tmp, AES_DECRYPT);
-				break;
-			case KEY_ECB:;
-				size_t blocks = in_data_size / AES_BLOCK_SIZE;
-				size_t i;
-				for(i=0; i<blocks; i++)
-					AES_ecb_encrypt(&in_data[AES_BLOCK_SIZE * i], &tmp_data[AES_BLOCK_SIZE * i], &aesKey, AES_DECRYPT);
-				break;
-			default:
-				err_exit("Unsupported key type %d\n", key_type);
-				break;
-		}
-
-		found = fCompare(tmp_data, in_data_size) > 0;
-
-		if(found && dataOut != NULL){
-			*dataOut = tmp_data;
-		} else {
-			free(tmp_data);
-		}
-
-		if(found){
-			KeyPair *key = calloc(1, sizeof(KeyPair));
-			memcpy(&(key->key), &aesKey, sizeof(aesKey));
-			if(key_type == KEY_CBC){
-				memcpy(&(key->ivec), &iv_buf, sizeof(iv_buf));
-			}
-			free(line);
-			fclose(fp);
-			return key;
-		}
-	}
-
-	if(line != NULL){
-		free(line);
-	}
-
-	fclose(fp);
-
 	return NULL;
 }
+
+static int aes_decrypt_blocks(int key_type, const uint8_t *key, int key_bits,
+                              const uint8_t *iv, const uint8_t *in, uint8_t *out, size_t len){
+	const EVP_CIPHER *cipher = get_aes_cipher(key_bits, key_type);
+	EVP_CIPHER_CTX *ctx;
+	int ret = -1;
+
+	if(cipher == NULL)
+		return -1;
+	if((ctx = EVP_CIPHER_CTX_new()) == NULL)
+		return -1;
+
+	if(EVP_DecryptInit_ex(ctx, cipher, NULL, key, iv) != 1)
+		goto done;
+	/* Only whole blocks are processed, so no padding */
+	EVP_CIPHER_CTX_set_padding(ctx, 0);
+
+	len &= ~((size_t)AES_BLOCK_SIZE - 1);
+	while(len > 0){
+		int outl = 0;
+		int chunk = (len > EVP_CHUNK_SIZE) ? EVP_CHUNK_SIZE : (int)len;
+		if(EVP_DecryptUpdate(ctx, out, &outl, in, chunk) != 1 || outl != chunk)
+			goto done;
+		in += chunk;
+		out += chunk;
+		len -= chunk;
+	}
+	ret = 0;
+done:
+	EVP_CIPHER_CTX_free(ctx);
+	return ret;
+}
+
+int aes_decrypt_ecb(const uint8_t *key, int key_bits,
+                    const uint8_t *in, uint8_t *out, size_t len){
+	return aes_decrypt_blocks(KEY_ECB, key, key_bits, NULL, in, out, len);
+}
+
+int aes_decrypt_cbc(const uint8_t *key, int key_bits, const uint8_t *iv,
