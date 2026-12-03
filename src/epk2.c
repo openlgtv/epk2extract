@@ -272,8 +272,6 @@ void extractEPK2(MFILE *epk, config_opts_t *config_opts) {
         	pak->pakHeader.modelName,
         		(unsigned long)moff(epk, pak),
         pakContentSize);
-        	(unsigned long)offset,
-        		pakContentSize);
 			switch ((BUILD_TYPE_T) pak->pakHeader.devMode) {
 				case RELEASE:
 					printf("build=RELEASE");
