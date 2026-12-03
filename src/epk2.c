@@ -137,13 +137,16 @@ void extractEPK2(MFILE *epk, config_opts_t *config_opts) {
 	printf("Header length: %d\n\n", pakLocs[0].imageOffset); //first image after header
 
 	char *fwVersion;
-	asprintf(&fwVersion, EPK_VERSION_FORMAT "-%s",
-		epkHeader->epakVersion[3],
-		epkHeader->epakVersion[2],
-		epkHeader->epakVersion[1],
-		epkHeader->epakVersion[0],
-		epkHeader->otaId
-	);
+	if (asprintf(&fwVersion, EPK_VERSION_FORMAT "-%s",
+        epkHeader->epakVersion[3],
+        epkHeader->epakVersion[2],
+        epkHeader->epakVersion[1],
+        epkHeader->epakVersion[0],
+        epkHeader->otaId
+    ) < 0) {
+    perror("asprintf");
+    return -1;
+}
 
 	asprintf_inplace(&config_opts->dest_dir, "%s/%s", config_opts->dest_dir, fwVersion);
 	createFolder(config_opts->dest_dir);
@@ -224,7 +227,7 @@ void extractEPK2(MFILE *epk, config_opts_t *config_opts) {
 			if(curSeg == 0){ //first pak, print segment count and open output file
 				printf("\nPAK '%.4s' contains %d segment(s):\n", pak->pakHeader.imageType, pak->pakHeader.segmentCount);
 				pakPartitionShortName = pak->pakHeader.imageType;
-				asprintf(&filename, "%s/%.4s.pak", config_opts->dest_dir, pak->pakHeader.imageType);
+				if (asprintf(&filename, ...) < 0) { ... }
 
 				outFile = mfopen(filename, "w+");
 				if(!outFile){
