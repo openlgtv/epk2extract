@@ -48,7 +48,6 @@ int compare_epak_header(uint8_t *header, size_t headerSize){
  */
 int SWU_CryptoInit_PEM(char *configuration_dir, char *pem_file) {
 	OpenSSL_add_all_digests();
-	ERR_load_CRYPTO_strings();
 	char *pem_file_name;
 	asprintf(&pem_file_name, "%s/%s", configuration_dir, pem_file);
 	FILE *pubKeyFile = fopen(pem_file_name, "r");
