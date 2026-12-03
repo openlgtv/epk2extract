@@ -14,9 +14,11 @@
  */
 
 /* @(#) $Id$ */
-
 #include "zlib.h"
+#include <string.h>
+#include <stdlib.h>
 #include <stdio.h>
+
 
 #ifdef STDC
 #  include <string.h>
