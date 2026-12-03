@@ -23,7 +23,7 @@
 #include "util_crypto.h"
 
 static EVP_PKEY *_gpPubKey;
-static AES_KEY *aesKey;
+static KeyPair *aesKey;
 static int keyFound = 0;
 static int sigCheckAvailable = 0;
 static int firstAttempt = 1;
