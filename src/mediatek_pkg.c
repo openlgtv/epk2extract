@@ -166,9 +166,13 @@ MFILE *is_firm_image(const char *pkg){
 		err_exit("Cannot open file %s\n", pkg);
 	}
 
-	if(msize(mf) < (SIZEOF_FIRM_HEADERS + 16)){
-		mclose(mf);
-		return NULL;
+	if(is_lzhs_mem(mf, SIZEOF_FIRM_HEADERS)){
+		const struct lzhs_header *h = (const struct lzhs_header *)&(mdata(mf, uint8_t))[SIZEOF_FIRM_HEADERS];
+		if ((size_t)h->compressedSize <= (size_t)msize(mf) - SIZEOF_FIRM_HEADERS - sizeof(*h))
+			return mf;
+	}
+	mclose(mf);
+	return NULL;
 	}
 
 	if(is_lzhs_mem(mf, SIZEOF_FIRM_HEADERS)){
