@@ -23,7 +23,7 @@
 #include "util_crypto.h"
 
 static EVP_PKEY *_gpPubKey;
-static AES_KEY *aesKey;
+static KeyPair *aesKey;
 static int keyFound = 0;
 static int sigCheckAvailable = 0;
 static int firstAttempt = 1;
@@ -48,7 +48,6 @@ int compare_epak_header(uint8_t *header, size_t headerSize){
  */
 int SWU_CryptoInit_PEM(char *configuration_dir, char *pem_file) {
 	OpenSSL_add_all_digests();
-	ERR_load_CRYPTO_strings();
 	char *pem_file_name;
 	asprintf(&pem_file_name, "%s/%s", configuration_dir, pem_file);
 	FILE *pubKeyFile = fopen(pem_file_name, "r");
@@ -196,18 +195,15 @@ int wrap_verifyimage(void *signature, void *data, size_t signSize, char *config_
  * Decrypts the given data against the loaded AES key, with ECB mode
  */
 void decryptImage(void *srcaddr, size_t len, void *dstaddr) {
-	unsigned int remaining = len;
-	unsigned int decrypted = 0;
-	while (remaining >= AES_BLOCK_SIZE) {
-		AES_decrypt(srcaddr, dstaddr, aesKey);
-		srcaddr += AES_BLOCK_SIZE;
-		dstaddr += AES_BLOCK_SIZE;
-		remaining -= AES_BLOCK_SIZE;
-		decrypted++;
+	// Only whole blocks are decrypted, a trailing partial block is copied as-is
+	size_t whole = len & ~((size_t)AES_BLOCK_SIZE - 1);
+	size_t remaining = len - whole;
+
+	if (whole > 0 && aes_decrypt_ecb(aesKey->keybuf, aesKey->key_bits, srcaddr, dstaddr, whole) != 0) {
+		err_exit("AES decryption failed\n");
 	}
 	if (remaining != 0) {
-		decrypted = decrypted * AES_BLOCK_SIZE;
-		memcpy(dstaddr, srcaddr, remaining);
+		memcpy((uint8_t *)dstaddr + whole, (uint8_t *)srcaddr + whole, remaining);
 	}
 }
 
@@ -247,7 +243,7 @@ int wrap_decryptimage(void *src, size_t datalen, void *dest, char *config_dir, F
 		KeyPair *keyPair = find_AES_key(src, datalen, compareFunc, KEY_ECB, (void **)&decryptedData, 1);
 		decrypted = keyFound = (keyPair != NULL);
 		if(decrypted){
-			aesKey = &(keyPair->key);
+			aesKey = keyPair;
 		}
 		if(decrypted && type != EPK){
 			memcpy(dest, decryptedData, datalen);

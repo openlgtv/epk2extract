@@ -21,6 +21,7 @@
 #include <stdbool.h>
 #include <string.h>
 #include <inttypes.h>
+#include <openssl/evp.h>
 #include <openssl/aes.h>
 
 #include <sys/stat.h>
@@ -32,7 +33,18 @@
 
 
 #define TS_PACKET_SIZE 192
-static AES_KEY AESkey;
+static EVP_CIPHER_CTX *aes_ctx = NULL;
+
+/* Set up the AES-128 ECB decryption context used for the TS packets */
+static int set_ts_key(const uint8_t key[16]) {
+	if (aes_ctx == NULL && (aes_ctx = EVP_CIPHER_CTX_new()) == NULL)
+		return -1;
+	if (EVP_DecryptInit_ex(aes_ctx, EVP_aes_128_ecb(), NULL, key, NULL) != 1)
+		return -1;
+	/* Only whole blocks are processed, so no padding */
+	EVP_CIPHER_CTX_set_padding(aes_ctx, 0);
+	return 0;
+}
 
 static bool do_unwrap_func(const uint8_t unwrap_key[], const uint8_t aes_key[], uint8_t unwrapped_key[]) {
 	puts("Wrapped key: ");
@@ -43,10 +55,27 @@ static bool do_unwrap_func(const uint8_t unwrap_key[], const uint8_t aes_key[], 
 	// 8 bytes of 0xB7 (B7B7B7B7B7B7B7B7)
 	const uint8_t wrap_iv[8] = {0xB7, 0xB7, 0xB7, 0xB7, 0xB7, 0xB7, 0xB7, 0xB7};
 
-	// TODO: replace these deprecated functions
 	// unwrap 'aes_key' with 'unwrap_key' into 'unwrapped_key'
-	AES_set_decrypt_key(unwrap_key, 128, &AESkey);
-	AES_unwrap_key(&AESkey, wrap_iv, unwrapped_key, aes_key, 24);
+	// The caller treats an all-zero result as "unwrap failed". AES_unwrap_key()
+	// zeroed its output on integrity failure; EVP does not guarantee that, so
+	// the output is cleared explicitly.
+	uint8_t tmp[24]; // EVP wants an output buffer of at least the input size
+	memset(tmp, 0, sizeof(tmp));
+	memset(unwrapped_key, 0, 16);
+
+	EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
+	if (ctx != NULL) {
+		int outl = 0;
+		// Must be set before init, wrap mode is otherwise refused
+		EVP_CIPHER_CTX_set_flags(ctx, EVP_CIPHER_CTX_FLAG_WRAP_ALLOW);
+		if (EVP_DecryptInit_ex(ctx, EVP_aes_128_wrap(), NULL, unwrap_key, wrap_iv) == 1
+		 && EVP_DecryptUpdate(ctx, tmp, &outl, aes_key, 24) == 1
+		 && outl == 16) {
+			memcpy(unwrapped_key, tmp, 16);
+		}
+		EVP_CIPHER_CTX_free(ctx);
+	}
+	OPENSSL_cleanse(tmp, sizeof(tmp));
 
 	uint8_t accum = 0;
 
@@ -124,10 +153,12 @@ static int setKey(char *keyPath) {
 				return -1;
 			}
 		}
-		AES_set_decrypt_key(unwrapped_key, 128, &AESkey);
+		if (set_ts_key(unwrapped_key) != 0)
+			return -1;
 	}
 	else {
-		AES_set_decrypt_key(aes_key, 128, &AESkey);
+		if (set_ts_key(aes_key) != 0)
+			return -1;
 	}
 
 	return 0;
@@ -381,12 +412,13 @@ void processTsPacket(uint8_t *packet, struct tables *PIDs, FILE *outFile){
 		// NOTE: 4 seems to be custom LG padding, excluded from AES
 		int data_length = TS_PACKET_SIZE - offset - 4;
 		unsigned blocks = data_length / AES_BLOCK_SIZE;
-		for (unsigned int i = 0; i < blocks; i++){
-			// in-place decrypt (ECB)
-			AES_decrypt(
-				&packet[offset + i * AES_BLOCK_SIZE],
-				&packet[offset + i * AES_BLOCK_SIZE],
-				&AESkey);
+		if (blocks > 0) {
+			// in-place decrypt (ECB), all whole blocks in one call
+			int outl = 0;
+			if (EVP_DecryptUpdate(aes_ctx,
+					&packet[offset], &outl,
+					&packet[offset], blocks * AES_BLOCK_SIZE) != 1)
+				err_exit("AES decryption failed\n");
 		}
 	};
 

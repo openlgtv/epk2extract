@@ -10,6 +10,7 @@
 extern "C" {
 #endif
 
+#include <stdio.h>
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -35,6 +36,12 @@ void rmrf(const char *path);
 
 /* Print message and return EXIT_FAILURE. (On Cygwin, also waits for keypress.) */
 int err_ret(const char *format, ...) FORMAT_PRINTF(1, 2);
+
+/* asprintf() that aborts on failure instead of ignoring the return value */
+#define xasprintf(...) do { \
+	if (asprintf(__VA_ARGS__) < 0) \
+		err_exit("Out of memory\n"); \
+} while (0)
 
 char *remove_ext(const char *mystr);
 char *get_ext(const char *mystr);
