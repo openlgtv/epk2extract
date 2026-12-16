@@ -63,20 +63,37 @@ char *remove_ext(const char *mystr) {
 		*lastdot = '\0';
 	return retstr;
 }
-
 char *get_ext(const char *mystr) {
-	char *retstr, *lastdot;
 	if (mystr == NULL)
+	{
 		return NULL;
-	if ((retstr = (char *)malloc(strlen(mystr) + 1)) == NULL)
-		return NULL;
-	lastdot = strrchr(mystr, '.');
-	if (lastdot != NULL) {
-		sprintf(retstr, "%s", lastdot + 1);
-		int i;
-		for (i = 0; retstr[i]; i++)
-			retstr[i] = tolower(retstr[i]);
 	}
+
+	const char *lastdot = strrchr(mystr, '.');
+
+	if (lastdot == NULL)
+	{
+		/* XXX: I think this is what the original was meant to do */
+		return strdup("");
+	}
+
+	const char *ext = lastdot + 1;
+
+	size_t ext_len = strlen(ext) + 1;
+
+	char *retstr = calloc(ext_len, 1);
+	if (retstr == NULL)
+	{
+		return NULL;
+	}
+
+	for (size_t i = 0; ext[i] != '\0'; i++)
+	{
+		retstr[i] = tolower((unsigned char) ext[i]);
+	}
+
+	retstr[ext_len - 1] = '\0';
+
 	return retstr;
 }
 
