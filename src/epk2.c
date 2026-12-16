@@ -23,6 +23,9 @@
  * Checks if the given data is a PAK2 header
  */
 int compare_pak2_header(uint8_t *header, size_t headerSize){
+	if(headerSize < sizeof(PAK_V2_HEADER_T)){
+		return 0;
+	}
 	PAK_V2_HEADER_T *hdr = (PAK_V2_HEADER_T *)header;
 	return memcmp(hdr->pakMagic, PAK_MAGIC, sizeof(hdr->pakMagic)) == 0;
 }
@@ -31,10 +34,12 @@ int compare_pak2_header(uint8_t *header, size_t headerSize){
  * Checks if the given data is an EPK2 header
  */
 int compare_epk2_header(uint8_t *header, size_t headerSize){
+	if(headerSize < sizeof(EPK_V2_HEADER_T)){
+		return 0;
+	}
 	EPK_V2_HEADER_T *hdr = (EPK_V2_HEADER_T *)header;
 	return memcmp(hdr->epkMagic, EPK2_MAGIC, sizeof(hdr->epkMagic)) == 0;
 }
-
 MFILE *isFileEPK2(const char *epk_file) {
 	setKeyFile_LG();
 	MFILE *file = mopen(epk_file, O_RDONLY);
@@ -44,7 +49,7 @@ MFILE *isFileEPK2(const char *epk_file) {
 
 	struct epk2_structure *epk2 = mdata(file, struct epk2_structure);
 
-	if(msize(file) < sizeof(*epk2)){
+	if(msize(file) < 0 || (uintmax_t)msize(file) < sizeof(*epk2)){
 		goto checkFail;
 	}
 
@@ -65,8 +70,8 @@ MFILE *isFileEPK2(const char *epk_file) {
 
 	checkOk:
 		if(has_versions){
-			printf("[EPK2] Platform Version: %.*s\n", sizeof(epk2->platformVersion), epk2->platformVersion);
-			printf("[EPK2] SDK Version: %.*s\n", sizeof(epk2->sdkVersion), epk2->sdkVersion);
+			printf("[EPK2] Platform Version: %.*s\n", (int)sizeof(epk2->platformVersion), epk2->platformVersion);
+			printf("[EPK2] SDK Version: %.*s\n", (int)sizeof(epk2->sdkVersion), epk2->sdkVersion);
 		}
 		return file;
 
@@ -137,13 +142,16 @@ void extractEPK2(MFILE *epk, config_opts_t *config_opts) {
 	printf("Header length: %d\n\n", pakLocs[0].imageOffset); //first image after header
 
 	char *fwVersion;
-	asprintf(&fwVersion, EPK_VERSION_FORMAT "-%s",
-		epkHeader->epakVersion[3],
-		epkHeader->epakVersion[2],
-		epkHeader->epakVersion[1],
-		epkHeader->epakVersion[0],
-		epkHeader->otaId
-	);
+	if (asprintf(&fwVersion, EPK_VERSION_FORMAT "-%s",
+        epkHeader->epakVersion[3],
+        epkHeader->epakVersion[2],
+        epkHeader->epakVersion[1],
+        epkHeader->epakVersion[0],
+        epkHeader->otaId
+    ) < 0) {
+    perror("asprintf");
+    return;
+}
 
 	asprintf_inplace(&config_opts->dest_dir, "%s/%s", config_opts->dest_dir, fwVersion);
 	createFolder(config_opts->dest_dir);
@@ -224,8 +232,12 @@ void extractEPK2(MFILE *epk, config_opts_t *config_opts) {
 			if(curSeg == 0){ //first pak, print segment count and open output file
 				printf("\nPAK '%.4s' contains %d segment(s):\n", pak->pakHeader.imageType, pak->pakHeader.segmentCount);
 				pakPartitionShortName = pak->pakHeader.imageType;
-				asprintf(&filename, "%s/%.4s.pak", config_opts->dest_dir, pak->pakHeader.imageType);
-
+			if (asprintf(&filename, "%s/%.4s.pak",
+        	config_opts->dest_dir,
+        	pak->pakHeader.imageType) < 0) {
+    			perror("asprintf");
+    			return;
+			}
 				outFile = mfopen(filename, "w+");
 				if(!outFile){
 					PERROR_SE("Cannot open %s for writing", filename);
@@ -256,11 +268,10 @@ void extractEPK2(MFILE *epk, config_opts_t *config_opts) {
 				(pak->pakHeader.swVersion >> 16) & 0xff,
 				(pak->pakHeader.swVersion >> 8 ) & 0xff,
 				(pak->pakHeader.swVersion      ) & 0xff);
-			printf(" platform='%s', offset='0x%x', size='%u bytes', ",
-				pak->pakHeader.modelName,
-				moff(epk, pak),
-				pakContentSize);
-
+			printf(" platform='%s', offset='0x%lx', size='%zu bytes', ",
+        	pak->pakHeader.modelName,
+        		(unsigned long)moff(epk, pak),
+        pakContentSize);
 			switch ((BUILD_TYPE_T) pak->pakHeader.devMode) {
 				case RELEASE:
 					printf("build=RELEASE");

@@ -336,6 +336,20 @@ cursor_t *lzhs_decode(MFILE *in_file, off_t offset, const char *out_path, uint8_
 
 int process_lzhs_segment(MFILE *in_file, off_t offset, const char *name) {
 	int r = 0;
+		/* Validate that the LZHS header and its payload fit inside the input file */
+	if (offset < 0 || (size_t)offset + sizeof(struct lzhs_header) > (size_t)msize(in_file)) {
+		fprintf(stderr, "[MTK] %s: LZHS header at offset %ld is outside the file\n", name, (long)offset);
+		return -1;
+	}
+	{
+		const struct lzhs_header *h = (const struct lzhs_header *)&(mdata(in_file, uint8_t))[offset];
+		size_t avail = (size_t)msize(in_file) - (size_t)offset;
+		if ((size_t)h->compressedSize > avail - sizeof(*h)) {
+			fprintf(stderr, "[MTK] %s: LZHS compressedSize (%zu) exceeds file size, skipping\n",
+			        name, (size_t)h->compressedSize);
+			return -1;
+		}
+	}
 	char *file_dir = my_dirname(in_file->path);
 
 	char *out_path;
