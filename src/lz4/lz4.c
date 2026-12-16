@@ -83,9 +83,6 @@
 // Unaligned memory access is automatically enabled for "common" CPU, such as x86.
 // For others CPU, the compiler will be more cautious, and insert extra code to ensure aligned access is respected
 // If you know your target CPU supports unaligned memory access, you may want to force this option manually to improve performance
-#if defined(__ARM_FEATURE_UNALIGNED)
-#    define LZ4_FORCE_UNALIGNED_ACCESS 1
-#endif
 
 // Define this parameter if your target system or compiler does not support hardware bit count
 #if defined(_MSC_VER) && defined(_WIN32_WCE)	// Visual Studio for Windows CE does not support Hardware bit count
