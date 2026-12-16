@@ -74,7 +74,13 @@ static bool compare_content_header(const uint8_t *header, size_t headerSize) {
 	return strncmp(data->header.mtk_reserved, MTK_RESERVED_MAGIC, strlen(MTK_RESERVED_MAGIC)) == 0;
 }
 
-bool is_known_partition(struct mtkpkg *pak){
+static bool is_known_partition(MFILE *mf, off_t offset){
+	if(msize(mf) < offset + (off_t) sizeof(struct mtkpkg_header)){
+		return false;
+	}
+
+	const struct mtkpkg_header *header =
+		(const struct mtkpkg_header *)(mdata(mf, uint8_t) + offset);
 	const char *likelyPartitionNames[] = {
 		"cfig",
 		"ixml",
@@ -82,12 +88,10 @@ bool is_known_partition(struct mtkpkg *pak){
 		NULL
 	};
 
-	const char **curPartName = likelyPartitionNames;
-	for(int nameIndex=0; *curPartName != NULL; nameIndex++){
-		if(!strncmp(pak->header.pakName, *curPartName, sizeof(pak->header.pakName))){
+	for(const char **name = likelyPartitionNames; *name != NULL; name++){
+		if(!strncmp(header->pakName, *name, sizeof(header->pakName))){
 			return true;
 		}
-		curPartName++;
 	}
 	return false;
 }
@@ -113,14 +117,18 @@ MFILE *is_mtk_pkg(const char *pkgfile){
 		/* It failed, but we want to check for Philips.
 		 * Philips has an additional 0x80 header before the normal PKG one
 		 */
-		if((headerKey = find_AES_key(data + PHILIPS_HEADER_SIZE, UPG_HEADER_SIZE, compare_pkg_header, KEY_CBC, (void **)&decryptedHeader, false)) != NULL){
+		if(msize(mf) >= PHILIPS_HEADER_SIZE + UPG_HEADER_SIZE &&
+		   (headerKey = find_AES_key(data + PHILIPS_HEADER_SIZE, UPG_HEADER_SIZE, compare_pkg_header, KEY_CBC, &decryptedHeader, false)) != NULL){
 			mtkpkg_variant_flags |= PHILIPS;
 		}
 	}
 
 	if(headerKey != NULL){
 		was_decrypted = true;
-		memcpy(&packageHeader, decryptedHeader, sizeof(packageHeader));
+		/* Only the encrypted prefix was returned by find_AES_key. */
+		memset(&packageHeader, 0, sizeof(packageHeader));
+		memcpy(&packageHeader, decryptedHeader, UPG_HEADER_SIZE);
+		free(decryptedHeader);
 		free(headerKey);
 		return mf;
 	}
@@ -130,24 +138,20 @@ MFILE *is_mtk_pkg(const char *pkgfile){
 	 */
 
 	/* First pak doesn't have extended fields */
-	struct mtkpkg *firstPak = (struct mtkpkg *)(data + sizeof(struct mtkupg_header));
-	if(is_known_partition(firstPak))
+	if(is_known_partition(mf, sizeof(struct mtkupg_header)))
 		return mf;
 
-	firstPak = (struct mtkpkg *)(data + SIZEOF_OLD_HEADER);
-	if(is_known_partition(firstPak)){
+	if(is_known_partition(mf, SIZEOF_OLD_HEADER)){
 		mtkpkg_variant_flags = OLD;
 		return mf;
 	}
 
-	firstPak = (struct mtkpkg *)(data + SIZEOF_OLD_HEADER + PHILIPS_HEADER_SIZE);
-	if(is_known_partition(firstPak)){
+	if(is_known_partition(mf, SIZEOF_OLD_HEADER + PHILIPS_HEADER_SIZE)){
 		mtkpkg_variant_flags = OLD | PHILIPS;
 		return mf;
 	}
 
-	firstPak = (struct mtkpkg *)(data + SIZEOF_THOMPSON_HEADER);
-	if(is_known_partition(firstPak)){
+	if(is_known_partition(mf, SIZEOF_THOMPSON_HEADER)){
 		mtkpkg_variant_flags = NEW | THOMPSON;
 		return mf;
 	}
