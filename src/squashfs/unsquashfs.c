@@ -464,7 +464,7 @@ char *modestr(char *str, int mode) {
 }
 
 #define TOTALCHARS  25
-int print_filename(char *pathname, struct inode *inode) {
+int print_filename(const char *pathname, struct inode *inode) {
 	char str[11], dummy[12], dummy2[12];	/* overflow safe */
 	char *userstr, *groupstr;
 	int padchars;
@@ -729,7 +729,7 @@ int read_inode_table(long long start, long long end) {
 	return FALSE;
 }
 
-int set_attributes(char *pathname, int mode, uid_t uid, gid_t guid, time_t time, unsigned int xattr, unsigned int set_mode) {
+int set_attributes(const char *pathname, int mode, uid_t uid, gid_t guid, time_t time, unsigned int xattr, unsigned int set_mode) {
 	struct utimbuf times = { time, time };
 
 	write_xattr(pathname, xattr);
@@ -822,7 +822,7 @@ void open_init(int count) {
 	open_unlimited = count == -1;
 }
 
-int open_wait(char *pathname, int flags, mode_t mode) {
+int open_wait(const char *pathname, int flags, mode_t mode) {
 	if (!open_unlimited) {
 		pthread_mutex_lock(&open_mutex);
 		while (open_count == 0)
@@ -845,7 +845,7 @@ void close_wake(int fd) {
 	}
 }
 
-void queue_file(char *pathname, int file_fd, struct inode *inode) {
+void queue_file(const char *pathname, int file_fd, struct inode *inode) {
 	struct squashfs_file *file = malloc(sizeof(struct squashfs_file));
 	if (file == NULL)
 		EXIT_UNSQUASH("queue_file: unable to malloc file\n");
@@ -863,7 +863,7 @@ void queue_file(char *pathname, int file_fd, struct inode *inode) {
 	queue_put(to_writer, file);
 }
 
-void queue_dir(char *pathname, struct dir *dir) {
+void queue_dir(const char *pathname, struct dir *dir) {
 	struct squashfs_file *file = malloc(sizeof(struct squashfs_file));
 	if (file == NULL)
 		EXIT_UNSQUASH("queue_dir: unable to malloc file\n");
@@ -878,7 +878,7 @@ void queue_dir(char *pathname, struct dir *dir) {
 	queue_put(to_writer, file);
 }
 
-int write_file(struct inode *inode, char *pathname) {
+int write_file(struct inode *inode, const char *pathname) {
 	unsigned int file_fd, i;
 	unsigned int *block_list;
 	int file_end = inode->data / block_size;
@@ -1299,7 +1299,7 @@ int matches(struct pathnames *paths, char *name, struct pathnames **new) {
 	return TRUE;
 }
 
-void pre_scan(char *parent_name, unsigned int start_block, unsigned int offset, struct pathnames *paths) {
+void pre_scan(const char *parent_name, unsigned int start_block, unsigned int offset, struct pathnames *paths) {
 	unsigned int type;
 	char *name;
 	struct pathnames *new;
@@ -1344,7 +1344,7 @@ void pre_scan(char *parent_name, unsigned int start_block, unsigned int offset, 
 	squashfs_closedir(dir);
 }
 
-void dir_scan(char *parent_name, unsigned int start_block, unsigned int offset, struct pathnames *paths) {
+void dir_scan(const char *parent_name, unsigned int start_block, unsigned int offset, struct pathnames *paths) {
 	unsigned int type;
 	char *name;
 	struct pathnames *new;
@@ -1430,7 +1430,7 @@ void dir_scan(char *parent_name, unsigned int start_block, unsigned int offset, 
 	dir_count++;
 }
 
-void squashfs_stat(char *source) {
+void squashfs_stat(const char *source) {
 	time_t mkfs_time = (time_t) sBlk.s.mkfs_time;
 	char *mkfs_str = ctime(&mkfs_time);
 
@@ -1552,7 +1552,7 @@ int check_compression(struct compressor *comp) {
 	return res != -1;
 }
 
-int read_super(char *source) {
+int read_super(const char *source) {
 	squashfs_super_block_3 sBlk_3;
 	struct squashfs_super_block sBlk_4;
 
@@ -2105,7 +2105,7 @@ void disable_progress_bar() {
 	pthread_mutex_unlock(&screen_mutex);
 }
 
-void progressbar_error(char *fmt, ...) {
+void progressbar_error(const char *fmt, ...) {
 	va_list ap;
 
 	pthread_mutex_lock(&screen_mutex);
@@ -2120,7 +2120,7 @@ void progressbar_error(char *fmt, ...) {
 	pthread_mutex_unlock(&screen_mutex);
 }
 
-void progressbar_info(char *fmt, ...) {
+void progressbar_info(const char *fmt, ...) {
 	va_list ap;
 
 	pthread_mutex_lock(&screen_mutex);
@@ -2183,7 +2183,7 @@ void progress_bar(long long current, long long max, int columns) {
 	fflush(stdout);
 }
 
-int parse_number(char *arg, int *res) {
+int parse_number(const char *arg, int *res) {
 	char *b;
 	long number = strtol(arg, &b, 10);
 
@@ -2232,7 +2232,7 @@ int parse_number(char *arg, int *res) {
 		"\n");\
 	printf("GNU General Public License for more details.\n");
 
-int is_squashfs(char *filename) {
+int is_squashfs(const char *filename) {
 	if ((fd = open(filename, O_RDONLY)) == -1) {
 		ERROR("Could not open %s, because %s\n", filename, strerror(errno));
 		return FALSE;
@@ -2258,7 +2258,7 @@ int is_squashfs(char *filename) {
 	return result;
 }
 
-int unsquashfs(char *squashfs, char *dest) {
+int unsquashfs(const char *squashfs, const char *dest) {
 	int stat_sys = FALSE;
 	struct pathnames *paths = NULL;
 	struct pathname *path = NULL;

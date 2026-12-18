@@ -61,7 +61,6 @@ struct sym_table sym_table = {
 int symfile_load(const char *fname) {
 	int fd = -1;
 	struct stat st_buf;
-	void *p;
 	struct symfile_header *header;
 	uint32_t *has_hash, *has_dwarf;
 	uint32_t dwarf_data_size = 0;
@@ -76,20 +75,35 @@ int symfile_load(const char *fname) {
 	if (fstat(fd, &st_buf) != 0) {
 		fprintf(stderr, "fstat for `%s' is failed: %m\n", fname);
 
+		close(fd);
 		return -1;
 	}
 
-	p = mmap(NULL, st_buf.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
-	header = p;
-	p += sizeof(*header);
-	if (header == NULL) {
+	size_t mapping_size = st_buf.st_size;
+
+	if (mapping_size < sizeof(*header)) {
+		close(fd);
+		return -1;
+	}
+
+	void *p = mmap(NULL, mapping_size, PROT_READ, MAP_PRIVATE, fd, 0);
+	if (p == MAP_FAILED) {
 		fprintf(stderr, "can't mmap `%s': %m\n", fname);
 
+		close(fd);
 		return -1;
 	}
+
+	header = p;
+	p += sizeof(*header);
+
+	/* TODO: error handling */
+	close(fd);
 
 	if (header->magic != MAGIC) {
 		//fprintf(stderr, "bad magic 0x%x from `%s'\n", header->magic, fname);
+
+		munmap(header, mapping_size);
 		return -1;
 	}
 
@@ -97,32 +111,43 @@ int symfile_load(const char *fname) {
 		fprintf(stderr, "bad file `%s' size: %zu, expected size: %lu\n", fname,
 				st_buf.st_size, header->size + sizeof(*header));
 
+		munmap(header, mapping_size);
 		return -1;
 	}
 
 	if ((header->tail_size + sizeof(struct sym_entry) * header->n_symbols)	!= header->size) {
 		fprintf(stderr, "file `%s' is broken\n", fname);
+
+		munmap(header, mapping_size);
 		return -1;
 	}
 
-	sym_table.n_symbols = header->n_symbols;
-	sym_table.sym_entry = p;
-	p += sizeof(sym_table.sym_entry[0]) * sym_table.n_symbols;
+	uint32_t n_symbols = header->n_symbols;
+	struct sym_entry *sym_entry = p;
+	p += sizeof(*sym_entry) * n_symbols;
 
 	has_hash = p;
 	p += sizeof(*has_hash);
 	if (*has_hash != 2 && *has_hash != 0) {
 		fprintf(stderr, "unsupported file `%s' format (unexpected has_hash 0x%x)\n", fname, *has_hash);
+
+		munmap(header, mapping_size);
 		return -1;
 	}
 
+	uint32_t *hash = NULL;
 	if (*has_hash == 2) {
-		sym_table.hash = p;
-		p += sizeof(sym_table.hash[0]) * ((sym_table.n_symbols + 1) & (~0 - 1));
+		hash = p;
+		p += sizeof(*hash) * ((n_symbols + 1) & (~0 - 1));
 	}
 
 	has_dwarf = p;
 	p += sizeof(*has_dwarf);
+
+	/* Initialize the global structure now that validation is complete */
+	sym_table.n_symbols = n_symbols;
+	sym_table.sym_entry = sym_entry;
+	sym_table.hash = hash;
 
 	if (*has_dwarf == 1) {
 		sym_table.n_dwarf_lst = *(uint32_t *) p;

@@ -541,7 +541,7 @@ void file_uncompress(file)
     unlink(infile);
 }
 
-char *file_uncompress_origname(char *infile, char *path) {
+char *file_uncompress_origname(const char *infile, const char *path) {
 	FILE *in, *out;
 	gzFile gzin;
 

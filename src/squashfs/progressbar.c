@@ -195,7 +195,7 @@ void init_progress_bar() {
 	pthread_create(&progress_thread, NULL, progress_thrd, NULL);
 }
 
-void progressbar_error(char *fmt, ...) {
+void progressbar_error(const char *fmt, ...) {
 	va_list ap;
 
 	pthread_cleanup_push((void *)pthread_mutex_unlock, &progress_mutex);
@@ -211,7 +211,7 @@ void progressbar_error(char *fmt, ...) {
 	pthread_cleanup_pop(1);
 }
 
-void progressbar_info(char *fmt, ...) {
+void progressbar_info(const char *fmt, ...) {
 	va_list ap;
 
 	pthread_cleanup_push((void *)pthread_mutex_unlock, &progress_mutex);

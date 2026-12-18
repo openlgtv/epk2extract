@@ -32,30 +32,30 @@ static int mtkpkg_variant_flags = NEW;
 static struct mtkupg_header packageHeader;
 static bool was_decrypted = false;
 
-int compare_pkg_header(uint8_t *header, size_t headerSize){
-	struct mtkupg_header *hdr = (struct mtkupg_header *)header;
+static bool compare_pkg_header(const uint8_t *header, size_t headerSize) {
+	const struct mtkupg_header *hdr = (const struct mtkupg_header *) header;
 
 	if( !strncmp(hdr->vendor_magic, HISENSE_PKG_MAGIC, strlen(HISENSE_PKG_MAGIC)) ){
 		printf("[+] Found HISENSE Package\n");
-		return 1;
+		return true;
 	}
 	if( !strncmp(hdr->vendor_magic, SHARP_PKG_MAGIC, strlen(SHARP_PKG_MAGIC)) ){
 		printf("[+] Found SHARP Package\n");
 		mtkpkg_variant_flags |= SHARP;
-		return 1;
+		return true;
 	}
 	if( !strncmp(hdr->vendor_magic, TPV_PKG_MAGIC, strlen(TPV_PKG_MAGIC)) ||
 		!strncmp(hdr->vendor_magic, TPV_PKG_MAGIC2,strlen(TPV_PKG_MAGIC2))
 	){
 		printf("[+] Found PHILIPS(TPV) Package\n");
-		return 1;
+		return true;
 	}
 
 	if( !strncmp(hdr->vendor_magic, PHILIPS_PKG_MAGIC, strlen(PHILIPS_PKG_MAGIC))
 	 || !strncmp(hdr->vendor_magic, PHILIPS_PKG_MAGIC2, strlen(PHILIPS_PKG_MAGIC2))
 	){
 		printf("[+] Found PHILIPS Package\n");
-		return 1;
+		return true;
 	}
 
 	if( !strncmp(hdr->mtk_magic, MTK_FIRMWARE_MAGIC, strlen(MTK_FIRMWARE_MAGIC)) ){
@@ -63,21 +63,24 @@ int compare_pkg_header(uint8_t *header, size_t headerSize){
 			member_size(struct mtkupg_header, vendor_magic),
 			hdr->vendor_magic
 		);
-		return 1;
+		return true;
 	}
 
-	return 0;
+	return false;
 }
 
-int compare_content_header(uint8_t *header, size_t headerSize){
-	struct mtkpkg_data *data = (struct mtkpkg_data *)header;
-	if ( !strncmp(data->header.mtk_reserved, MTK_RESERVED_MAGIC, strlen(MTK_RESERVED_MAGIC)) ){
-		return 1;
+static bool compare_content_header(const uint8_t *header, size_t headerSize) {
+	const struct mtkpkg_data *data = (const struct mtkpkg_data *) header;
+	return strncmp(data->header.mtk_reserved, MTK_RESERVED_MAGIC, strlen(MTK_RESERVED_MAGIC)) == 0;
+}
+
+static bool is_known_partition(MFILE *mf, off_t offset){
+	if(msize(mf) < offset + (off_t) sizeof(struct mtkpkg_header)){
+		return false;
 	}
-	return 0;
-}
 
-bool is_known_partition(struct mtkpkg *pak){
+	const struct mtkpkg_header *header =
+		(const struct mtkpkg_header *)(mdata(mf, uint8_t) + offset);
 	const char *likelyPartitionNames[] = {
 		"cfig",
 		"ixml",
@@ -85,12 +88,10 @@ bool is_known_partition(struct mtkpkg *pak){
 		NULL
 	};
 
-	const char **curPartName = likelyPartitionNames;
-	for(int nameIndex=0; *curPartName != NULL; nameIndex++){
-		if(!strncmp(pak->header.pakName, *curPartName, sizeof(pak->header.pakName))){
+	for(const char **name = likelyPartitionNames; *name != NULL; name++){
+		if(!strncmp(header->pakName, *name, sizeof(header->pakName))){
 			return true;
 		}
-		curPartName++;
 	}
 	return false;
 }
@@ -103,26 +104,31 @@ MFILE *is_mtk_pkg(const char *pkgfile){
 		err_exit("Cannot open file %s\n", pkgfile);
 	}
 
+	if (msize(mf) < sizeof(struct mtkupg_header)) {
+		mclose(mf);
+		return NULL;
+	}
+
 	uint8_t *data = mdata(mf, uint8_t);
 	void *decryptedHeader = NULL;
 	KeyPair *headerKey = NULL;
 
-	do {
-		if((headerKey = find_AES_key(data, UPG_HEADER_SIZE, compare_pkg_header, KEY_CBC, (void **)&decryptedHeader, 0)) != NULL){
-			break;
-		}
-
+	if((headerKey = find_AES_key(data, UPG_HEADER_SIZE, compare_pkg_header, KEY_CBC, (void **)&decryptedHeader, false)) == NULL){
 		/* It failed, but we want to check for Philips.
 		 * Philips has an additional 0x80 header before the normal PKG one
 		 */
-		if((headerKey = find_AES_key(data + PHILIPS_HEADER_SIZE, UPG_HEADER_SIZE, compare_pkg_header, KEY_CBC, (void **)&decryptedHeader, 0)) != NULL){
+		if(msize(mf) >= PHILIPS_HEADER_SIZE + UPG_HEADER_SIZE &&
+		   (headerKey = find_AES_key(data + PHILIPS_HEADER_SIZE, UPG_HEADER_SIZE, compare_pkg_header, KEY_CBC, &decryptedHeader, false)) != NULL){
 			mtkpkg_variant_flags |= PHILIPS;
 		}
-	} while(0);
+	}
 
 	if(headerKey != NULL){
 		was_decrypted = true;
-		memcpy(&packageHeader, decryptedHeader, sizeof(packageHeader));
+		/* Only the encrypted prefix was returned by find_AES_key. */
+		memset(&packageHeader, 0, sizeof(packageHeader));
+		memcpy(&packageHeader, decryptedHeader, UPG_HEADER_SIZE);
+		free(decryptedHeader);
 		free(headerKey);
 		return mf;
 	}
@@ -132,24 +138,20 @@ MFILE *is_mtk_pkg(const char *pkgfile){
 	 */
 
 	/* First pak doesn't have extended fields */
-	struct mtkpkg *firstPak = (struct mtkpkg *)(data + sizeof(struct mtkupg_header));
-	if(is_known_partition(firstPak))
+	if(is_known_partition(mf, sizeof(struct mtkupg_header)))
 		return mf;
 
-	firstPak = (struct mtkpkg *)(data + SIZEOF_OLD_HEADER);
-	if(is_known_partition(firstPak)){
+	if(is_known_partition(mf, SIZEOF_OLD_HEADER)){
 		mtkpkg_variant_flags = OLD;
 		return mf;
 	}
 
-	firstPak = (struct mtkpkg *)(data + SIZEOF_OLD_HEADER + PHILIPS_HEADER_SIZE);
-	if(is_known_partition(firstPak)){
+	if(is_known_partition(mf, SIZEOF_OLD_HEADER + PHILIPS_HEADER_SIZE)){
 		mtkpkg_variant_flags = OLD | PHILIPS;
 		return mf;
 	}
 
-	firstPak = (struct mtkpkg *)(data + SIZEOF_THOMPSON_HEADER);
-	if(is_known_partition(firstPak)){
+	if(is_known_partition(mf, SIZEOF_THOMPSON_HEADER)){
 		mtkpkg_variant_flags = NEW | THOMPSON;
 		return mf;
 	}
@@ -189,6 +191,11 @@ MFILE *is_lzhs_fs(const char *pkg){
 	}
 
 	uint8_t *data = mdata(mf, uint8_t);
+
+	if (msize(mf) < (SHARP_PKG_HEADER_SIZE)) {
+		goto fail;
+	}
+
 
 	off_t start = MTK_EXT_LZHS_OFFSET;
 	if(is_nfsb_mem(mf, SHARP_PKG_HEADER_SIZE)){
@@ -295,8 +302,8 @@ void extract_lzhs_fs(MFILE *mf, const char *dest_file, config_opts_t *config_opt
 		struct lzhs_header *main_hdr = (struct lzhs_header *)data;
 		struct lzhs_header *seg_hdr = (struct lzhs_header *)(data + sizeof(*main_hdr));
 
-		printf("\n[0x%08X] segment #%u (compressed='%u bytes', uncompressed='%u bytes')\n",
-			moff(mf, main_hdr),
+		printf("\n[0x%08jX] segment #%u (compressed='%u bytes', uncompressed='%u bytes')\n",
+			(intmax_t) moff(mf, main_hdr),
 			main_hdr->checksum,
 			seg_hdr->compressedSize, seg_hdr->uncompressedSize);
 
@@ -451,7 +458,7 @@ void extract_mtk_pkg(const char *pkgFile, config_opts_t *config_opts){
 					compare_content_header,
 					KEY_CBC,
 					(void **)&decryptedPkgData,
-					1
+					true
 				);
 				int success = dataKey != NULL;
 				if(success){
@@ -500,8 +507,8 @@ void extract_mtk_pkg(const char *pkgFile, config_opts_t *config_opts){
 					dataSize, &(dataKey->key),
 					(void *)&iv_tmp, AES_DECRYPT
 				);
-				int success = compare_content_header(pkgData, sizeof(struct mtkpkg_data));
-				if(!success){
+
+				if(!compare_content_header(pkgData, sizeof(struct mtkpkg_data))){
 					fprintf(stderr, "[!] WARNING: MTK Crypted header not found, continuing anyways...\n");
 				}
 			}
